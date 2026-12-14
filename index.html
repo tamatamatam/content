@@ -338,6 +338,13 @@
   .hist-when { font-size: 12px; color: var(--muted); }
   .hist-now { font-size: 12px; font-weight: 600; color: #2f7d4f; }
 
+
+  .invite { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 12px; margin-bottom: 8px; }
+  .invite h4 { margin: 0 0 4px; font-size: 15px; }
+  .invite-row { display: flex; gap: 8px; }
+  .invite-row input, .inv-out { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; background: #fff; font-size: 15px; }
+  .inv-out { display: block; width: 100%; margin-top: 6px; font-size: 12px; }
+
   .empty { color: var(--muted); text-align: center; padding: 48px 0; }
 
   @media (max-width: 860px) {
@@ -413,6 +420,15 @@
     <label>Repozitár s dátami<input name="repo" autocomplete="off" spellcheck="false"></label>
     <label>Prístupový kľúč<input name="token" type="password" autocomplete="off" spellcheck="false"></label>
     <p class="dlg-msg" role="status"></p>
+    <div class="invite" id="invite" hidden>
+      <h4>Pozvať niekoho</h4>
+      <p class="dlg-note">Vytvorí link, ktorým sa druhý človek pripojí jedným klikom. Link obsahuje kľúč, posielaj ho len súkromne.</p>
+      <div class="invite-row">
+        <input id="inv-name" placeholder="Meno, napr. Terina" autocomplete="off" aria-label="Meno pozvaného">
+        <button type="button" class="btn btn-dark" id="inv-make">Vytvoriť link</button>
+      </div>
+      <p class="dlg-msg" id="inv-msg" role="status"></p>
+    </div>
     <div class="dlg-actions">
       <button type="button" class="btn-text" id="gh-off">Odpojiť</button>
       <span></span>
@@ -1147,6 +1163,8 @@ function openSettings() {
   f.token.placeholder = gh ? "Uložený, vlož nový len pri zmene" : "github_pat_…";
   d.querySelector(".dlg-msg").textContent = "";
   d.querySelector("#gh-off").hidden = !gh;
+  d.querySelector("#invite").hidden = !gh;
+  d.querySelector("#inv-msg").textContent = "";
   d.showModal();
 }
 async function openHistory() {
@@ -1200,6 +1218,32 @@ document.getElementById("gh-off").addEventListener("click", () => {
   document.getElementById("dlg-gh").close();
 });
 if (gh) { setSync("ok", "Pripojené"); refresh(); } else renderSync();
+
+/* ---------- pozývací link ---------- */
+const APP_URL = "https://tamatamatam.github.io/content/";
+const b64u = str => enc(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = str => dec(str.replace(/-/g, "+").replace(/_/g, "/"));
+document.getElementById("inv-make").addEventListener("click", async () => {
+  const name = document.getElementById("inv-name").value.trim();
+  const msg = document.getElementById("inv-msg");
+  if (!name) { msg.textContent = "Napíš meno."; return; }
+  const base = location.protocol === "file:" ? APP_URL : location.origin + location.pathname;
+  const link = base + "#pozvanka=" + b64u(J({ n: name, r: gh.repo, t: gh.token }));
+  try { await navigator.clipboard.writeText(link); msg.textContent = `Link pre ${name} je skopírovaný. Pošli ho súkromnou správou.`; }
+  catch (e) { msg.textContent = ""; msg.append(el("span", { text: "Skopíruj tento link: " }), el("input", { value: link, readonly: "", class: "inv-out", onfocus: ev => ev.target.select() })); }
+});
+(async () => {
+  const m = location.hash.match(/^#pozvanka=([\w-]+)/);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    const inv = JSON.parse(unb64u(m[1]));
+    setSync("busy", "Pripájam…");
+    await connect({ name: inv.n, repo: inv.r, token: inv.t });
+    alert(`Vitaj, ${inv.n}! Si pripojená/ý a appka sa odteraz bude pripájať sama.`);
+  } catch (e) { setSync("err", "Pozvánka nefunguje: " + e.message); }
+})();
+
 
 window.addEventListener("resize", () => document.querySelectorAll(".fields textarea").forEach(grow));
 render();
