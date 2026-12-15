@@ -243,6 +243,7 @@
   .step.on .box { border-color: #fff; background: #fff; color: var(--ink); }
   button.step:hover { border-color: var(--ink); }
   .step.auto { cursor: default; }
+  .step .w { font-size: 11px; opacity: .6; }
   .steps-note { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
 
 
@@ -529,17 +530,17 @@ state.items.forEach(it => {
   if (!it.kroky) it.kroky = { natocene: it.stav === "Natočené", strih: false };
 });
 const STEPS = [
-  { key: "hook", label: "Hook", auto: it => !!(it.hook || "").trim() },
-  { key: "scenar", label: "Scenár", auto: it => !!(it.scenar || "").trim() },
-  { key: "natocene", label: "Natočené" },
-  { key: "strih", label: "Zostrihané" },
-  { key: "vydane", label: "Vydané", auto: it => it.stav === DONE() }
+  { key: "hook", label: "Hook", w: 10, auto: it => !!(it.hook || "").trim() },
+  { key: "scenar", label: "Scenár", w: 10, auto: it => !!(it.scenar || "").trim() },
+  { key: "natocene", label: "Natočené", w: 50 },
+  { key: "strih", label: "Zostrihané", w: 20 },
+  { key: "vydane", label: "Vydané", w: 10, auto: it => it.stav === DONE() }
 ];
 function stepDone(it, st) {
   if (it.stav === DONE()) return true;
   return st.auto ? st.auto(it) : !!(it.kroky && it.kroky[st.key]);
 }
-const progress = it => Math.round(STEPS.filter(st => stepDone(it, st)).length / STEPS.length * 100);
+const progress = it => STEPS.filter(st => stepDone(it, st)).reduce((a, st) => a + st.w, 0);
 const DONE = () => state.stavy[0] ? state.stavy[0].name : "";
 let filters = { stav: null, pilier: null, ciel: null };
 let editing = { stav: false, pilier: false, ciel: false };
@@ -753,14 +754,14 @@ function buildCard(it, i, mv) {
     STEPS.forEach(st => {
       const on = stepDone(it, st);
       const manual = !st.auto && it.stav !== DONE();
-      const kids = [el("span", { class: "box", html: on ? ICON.check : "" }), el("span", { text: st.label })];
+      const kids = [el("span", { class: "box", html: on ? ICON.check : "" }), el("span", { text: st.label }), el("span", { class: "w", text: st.w + " %" })];
       steps.append(manual
         ? el("button", { class: "step" + (on ? " on" : ""), type: "button", "aria-pressed": String(on),
             onclick: () => { it.kroky[st.key] = !on; save(); render(); } }, kids)
         : el("span", { class: "step auto" + (on ? " on" : "") }, kids));
     });
     body.append(el("p", { class: "section-title", text: `Postup · ${progress(it)} %` }), steps,
-      el("p", { class: "steps-note", text: "Hook, Scenár a Vydané sa odškrtnú samy podľa vyplnených polí a stavu. Natočené a Zostrihané odklikni." }));
+      el("p", { class: "steps-note", text: "Najviac váži natočenie. Hook, Scenár a Vydané sa odškrtnú samy podľa vyplnených polí a stavu, Natočené a Zostrihané odklikni." }));
     if (isDone) {
       if (!it.stats) it.stats = {};
       const grid = el("div", { class: "stats" });
