@@ -351,6 +351,21 @@
   .day-title { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
   .day.late .day-title { color: #b3372c; }
 
+
+  .title-row { display: flex; align-items: flex-start; gap: 6px; }
+  .flag { flex: none; width: 24px; height: 24px; margin: -1px 0 0 -4px; border: 0; border-radius: 6px; background: transparent; color: #b9b2a3; display: grid; place-items: center; }
+  .flag svg { width: 15px; height: 15px; }
+  .flag:hover { color: var(--ink); background: rgba(0,0,0,.06); }
+  .flag.on { color: #c8453b; }
+  .flag.on svg path { fill: #c8453b; }
+  .grp-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin: 10px 0 2px; color: var(--muted); }
+  .grp-title.prio { color: #c8453b; }
+  .grp-title svg { width: 14px; height: 14px; }
+  .grp-title.prio svg path { fill: #c8453b; }
+  .plan-prio { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: #c8453b; margin-bottom: 2px; }
+  .plan-prio svg { width: 12px; height: 12px; }
+  .plan-prio svg path { fill: #c8453b; }
+
   .empty { color: var(--muted); text-align: center; padding: 48px 0; }
 
   @media (max-width: 860px) {
@@ -462,6 +477,7 @@ const ICON = {
   up: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>',
   downArrow: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>',
   grip: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></svg>',
+  flag: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3.5 14V2.5M3.5 3h8.5l-2 3 2 3H3.5"/></svg>',
   down: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/></svg>'
 };
 const DOTS = ["#2f7d4f", "#3b5bdb", "#d99a0b", "#c8453b", "#9a9aa5", "#7a4fd0", "#0f8a8a", "#b0567a"];
@@ -730,7 +746,12 @@ function buildCard(it, i, mv) {
     const head = el("div", { class: "head" + (mv ? " movable" : ""), role: "button", tabindex: "0", "aria-expanded": String(isOpen) }, [
       mover || el("span", { class: "mover-gap", "aria-hidden": "true" }),
       el("div", { class: "cell-main" }, [
-        el("div", { class: "title", text: it.tema || "Nová téma" }),
+        el("div", { class: "title-row" }, [
+          isDone ? null : el("button", { class: "flag" + (it.prio ? " on" : ""), type: "button", html: ICON.flag,
+            "aria-pressed": String(!!it.prio), "aria-label": it.prio ? "Zrušiť prioritu" : "Označiť ako prioritné", title: it.prio ? "Prioritné – kliknutím zrušíš" : "Označiť ako prioritné",
+            onclick: e => { e.stopPropagation(); it.prio = !it.prio; save(); render(); } }),
+          el("div", { class: "title", text: it.tema || "Nová téma" })
+        ]),
         it.hook ? el("div", { class: "hook", text: it.hook }) : null,
         it.termin && !isDone ? el("div", { class: "when", text: `Natáčanie: ${dayLabel(it.termin)}${it.kedy ? ", " + it.kedy : ""}` }) : null,
         tags.childNodes.length && isDone ? tags : null
@@ -897,8 +918,13 @@ function renderList() {
   if (!work.length) { list.append(el("p", { class: "empty", text: "Tomuto filtru nezodpovedá žiadna rozpracovaná téma." })); }
   if (work.length) list.append(el("div", { class: "cols", "aria-hidden": "true" },
     ["", "Téma", "Cieľ", "Stav", "Pilier", "Postup"].map(t => el("span", { text: t }))));
-  work.forEach(([it, i], k) => {
-    list.append(buildCard(it, i, { up: k > 0 ? work[k - 1][1] : null, down: k < work.length - 1 ? work[k + 1][1] : null }));
+  const prio = work.filter(([it]) => it.prio), rest = work.filter(([it]) => !it.prio);
+  [[prio, "Prioritné"], [rest, "Ostatné"]].forEach(([grp, title]) => {
+    if (!grp.length) return;
+    if (prio.length) list.append(el("div", { class: "grp-title" + (title === "Prioritné" ? " prio" : "") }, [title === "Prioritné" ? el("span", { html: ICON.flag, "aria-hidden": "true" }) : null, el("span", { text: `${title} (${grp.length})` })]));
+    grp.forEach(([it, i], k) => {
+      list.append(buildCard(it, i, { up: k > 0 ? grp[k - 1][1] : null, down: k < grp.length - 1 ? grp[k + 1][1] : null }));
+    });
   });
   document.querySelectorAll(".fields textarea").forEach(grow);
 }
@@ -946,6 +972,7 @@ function renderPlan() {
     const grid = el("div", { class: "plan-grid" });
     groups.get(key).forEach(([it, i]) => {
       const card = el("div", { class: "plan-card", style: `--pc:${colorOf("pilier", it.pilier)}` });
+      if (it.prio) card.append(el("span", { class: "plan-prio", html: ICON.flag + "Prioritné" }));
       card.append(el("button", { class: "plan-title", type: "button", text: it.tema || "Nová téma",
         onclick: () => { openIndex = i; render(); const n = document.querySelector(`#f-${i}-tema`); if (n) n.closest(".item").scrollIntoView({ block: "start", behavior: "smooth" }); } }));
       const when = [key === "late" ? fmtDate(it.termin) : "", it.kedy || ""].filter(Boolean).join(", ");
@@ -1085,12 +1112,17 @@ function describe(b, l) {
 
 function setSync(kind, text) { syncState = { kind, text }; renderSync(); }
 function storeBase() { try { localStorage.setItem(BASE_KEY, J({ data: base, sha: remoteSha })); } catch (e) {} }
-const editingNow = () => document.activeElement && document.activeElement.matches(".fields textarea, .fields select, .stat input, .stat select, .nav-row input, .date-in");
+let lastTyping = 0;
+document.addEventListener("input", e => { if (e.target.matches("textarea, input[type=text], .nav-row input")) lastTyping = Date.now(); });
+const editingNow = () => Date.now() - lastTyping < 8000 && document.activeElement && document.activeElement.matches("textarea, input[type=text], .nav-row input");
 function adopt(next) {
   Object.assign(state, next);
   state.savedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-  if (!editingNow()) render();
+  const a = document.activeElement, id = a && a.id, pos = a && "selectionStart" in a ? a.selectionStart : null;
+  render();
+  const n = id && document.getElementById(id);
+  if (n) { n.focus(); if (pos !== null && "setSelectionRange" in n) try { n.setSelectionRange(pos, pos); } catch (e) {} }
 }
 
 async function push() {
