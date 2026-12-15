@@ -358,6 +358,9 @@
   .flag:hover { color: var(--ink); background: rgba(0,0,0,.06); }
   .flag.on { color: #c8453b; }
   .flag.on svg path { fill: #c8453b; }
+  .pres { flex: none; align-self: center; margin-left: 4px; padding: 2px 8px; border-radius: 99px; background: #e4ecfb; color: #2457c5; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .pres-field { grid-column: -2 / -1; margin-top: -4px; color: #2457c5; font-size: 12px; font-weight: 500; }
+  .fields textarea.other { border-color: #9fb9ee; }
   .grp-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin: 10px 0 2px; color: var(--muted); }
   .grp-title.prio { color: #c8453b; }
   .grp-title svg { width: 14px; height: 14px; }
@@ -720,7 +723,7 @@ function pillSelect(group, value, onChange) {
 function buildCard(it, i, mv) {
     const isOpen = openIndex === i;
     const isDone = it.stav === DONE();
-    const item = el("article", { class: "item" + (isOpen ? " open" : "") });
+    const item = el("article", { class: "item" + (isOpen ? " open" : ""), "data-id": it.id });
     const st = it.stats || {};
 
     const tags = el("div", { class: "tags" });
@@ -809,7 +812,7 @@ function buildCard(it, i, mv) {
     const fields = el("div", { class: "fields" });
     FIELDS.forEach(([key, label, cls]) => {
       const id = `f-${i}-${key}`;
-      const t = el("textarea", { id, class: cls, rows: "1" });
+      const t = el("textarea", { id, class: cls, rows: "1", "data-field": key });
       t.value = it[key] || "";
       t.addEventListener("input", () => { it[key] = t.value; grow(t); save(); });
       t.addEventListener("change", () => { if (key === "tema" || key === "hook") render(); });
@@ -1000,7 +1003,7 @@ function renderLede() {
   document.getElementById("lede").textContent = `${n} tém. ` + parts.map(([s, c]) => `${s}: ${c}`).join(", ") + ".";
 }
 
-function render() { renderSide(); renderTiles(); renderLede(); renderPlan(); renderList(); }
+function render() { renderSide(); renderTiles(); renderLede(); renderPlan(); renderList(); applyPres(); }
 
 /* ---------- actions ---------- */
 document.getElementById("add").innerHTML = ICON.plus.replace("<svg", '<svg width="16" height="16"') + "Pridať tému";
@@ -1044,7 +1047,7 @@ const J = x => JSON.stringify(x);
 const clone = x => JSON.parse(J(x));
 
 async function api(path, opts = {}) {
-  const r = await fetch("https://api.github.com" + path, { ...opts, headers: {
+  const r = await fetch("https://api.github.com" + path, { cache: "no-store", ...opts, headers: {
     Authorization: "Bearer " + gh.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
     ...(opts.body ? { "Content-Type": "application/json" } : {}) } });
   if (r.status === 404) return null;
@@ -1171,6 +1174,64 @@ async function refresh() {
   } catch (e) { setSync("err", e.message === "Failed to fetch" ? "Offline" : e.message); }
 }
 setInterval(refresh, 30000);
+
+// Kto práve píše: každý zapisuje len svoj riadok do presence.json (mimo histórie dát)
+const presPath = () => `/repos/${gh.repo}/contents/presence.json`;
+const PRES_TTL = 200000;
+let presOthers = {}, presTimer = null, presSent = "null", presBusy = false;
+function curPres() {
+  const a = document.activeElement, item = a && a.closest && a.closest(".item[data-id]");
+  return item && !document.hidden ? { id: item.dataset.id, field: a.dataset.field || "" } : null;
+}
+function notePres() { clearTimeout(presTimer); presTimer = setTimeout(() => sendPres(false), 1500); }
+document.addEventListener("focusin", notePres);
+document.addEventListener("focusout", notePres);
+async function sendPres(force) {
+  if (!gh || !gh.name) return;
+  if (presBusy) { notePres(); return; }
+  const me = curPres(), key = J(me);
+  if (!force && key === presSent) return;
+  presBusy = true;
+  try {
+    for (let a = 0; a < 3; a++) {
+      const j = await api(presPath());
+      let all = {}; try { all = j ? JSON.parse(dec(j.content)) : {}; } catch (e) {}
+      const now = Date.now();
+      Object.keys(all).forEach(n => { if (!all[n] || now - all[n].at > PRES_TTL) delete all[n]; });
+      if (me) all[gh.name] = { ...me, at: now }; else delete all[gh.name];
+      try {
+        await api(presPath(), { method: "PUT", body: J({ message: `${gh.name}: ${me ? "píše" : "skončil(a)"}`, content: enc(J(all)), sha: j ? j.sha : undefined }) });
+        presSent = key; showPres(all); return;
+      } catch (e) { if (e.message !== "conflict") throw e; }
+    }
+  } catch (e) {} finally { presBusy = false; }
+}
+async function readPres() {
+  if (!gh || document.hidden) return;
+  try { const j = await api(presPath()); showPres(j ? JSON.parse(dec(j.content)) : {}); } catch (e) {}
+}
+function showPres(all) {
+  const now = Date.now(); presOthers = {};
+  Object.entries(all || {}).forEach(([n, p]) => { if (n !== (gh && gh.name) && p && now - p.at < PRES_TTL) presOthers[n] = p; });
+  applyPres();
+}
+function applyPres() {
+  document.querySelectorAll(".pres, .pres-field").forEach(x => x.remove());
+  document.querySelectorAll(".fields textarea.other").forEach(x => x.classList.remove("other"));
+  Object.entries(presOthers).forEach(([n, p]) => {
+    const item = document.querySelector(`#list .item[data-id="${CSS.escape(p.id)}"]`);
+    if (!item) return;
+    const row = item.querySelector(".title-row");
+    if (row) row.append(el("span", { class: "pres", text: `${n} tu píše` }));
+    const f = p.field && item.querySelector(`.fields [data-field="${CSS.escape(p.field)}"]`);
+    if (f) { f.classList.add("other"); f.after(el("div", { class: "pres-field", text: `${n} práve píše sem` })); }
+  });
+}
+setInterval(readPres, 15000);
+setInterval(() => { if (!presBusy && J(curPres()) !== presSent) sendPres(false); }, 2500);   // pole môže zmiznúť pri prekreslení bez udalosti focusout
+setInterval(() => { if (presSent !== "null") sendPres(true); }, 90000);
+readPres();
+document.addEventListener("visibilitychange", () => { if (document.hidden) sendPres(false); else readPres(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
 async function connect(cfg) {
