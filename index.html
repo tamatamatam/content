@@ -345,6 +345,11 @@
   .invite-row input, .inv-out { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; background: #fff; font-size: 15px; }
   .inv-out { display: block; width: 100%; margin-top: 6px; font-size: 12px; }
 
+
+  .day + .day { margin-top: 16px; }
+  .day-title { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+  .day.late .day-title { color: #b3372c; }
+
   .empty { color: var(--muted); text-align: center; padding: 48px 0; }
 
   @media (max-width: 860px) {
@@ -906,7 +911,6 @@ function dayLabel(d) {
   if (d === tomorrowIso()) return "zajtra";
   return new Date(d + "T12:00").toLocaleDateString("sk-SK", { weekday: "short", day: "numeric", month: "numeric" });
 }
-let planDay = null;
 function tasksFor(it) {
   const t = [];
   if (!(it.scenar || "").trim()) t.push({ text: "Dopísať scenár", auto: true });
@@ -917,49 +921,49 @@ function tasksFor(it) {
 function renderPlan() {
   const box = document.getElementById("plan");
   box.innerHTML = "";
-  const withDate = state.items.filter(it => it.termin && it.stav !== DONE());
-  if (!planDay) planDay = withDate.some(it => it.termin === todayIso()) ? todayIso() : tomorrowIso();
-  const day = state.items.map((it, i) => [it, i]).filter(([it]) => it.termin === planDay && it.stav !== DONE())
-    .sort((a, b) => (a[0].kedy || "").localeCompare(b[0].kedy || "", "sk", { numeric: true }));
-  const total = day.reduce((n, [it]) => n + tasksFor(it).length, 0);
-  const done = day.reduce((n, [it]) => n + tasksFor(it).filter(t => !t.auto && it.kroky[t.key]).length, 0);
-
-  const picker = el("div", { class: "day-pick" }, [
-    ...[["Dnes", todayIso()], ["Zajtra", tomorrowIso()]].map(([l, d]) =>
-      el("button", { class: "seg", type: "button", "aria-pressed": String(planDay === d), text: l, onclick: () => { planDay = d; render(); } })),
-    (() => { const inp = el("input", { type: "date", class: "seg-date", value: planDay, "aria-label": "Vybrať deň" });
-      inp.addEventListener("change", () => { if (inp.value) { planDay = inp.value; render(); } }); return inp; })()
-  ]);
-  box.append(el("div", { class: "list-head" }, [
-    el("h2", { text: `Plán dňa: ${dayLabel(planDay)}` + (total ? ` (${done}/${total})` : "") }), picker
-  ]));
-  if (!day.length) {
-    box.append(el("p", { class: "plan-empty", text: "Na tento deň nie je naplánované nič. Pri téme nastav Termín natáčania a úlohy sa tu objavia samy." }));
+  const today = todayIso();
+  const open = it => tasksFor(it).some(t => t.auto || !it.kroky[t.key]);
+  const rows = state.items.map((it, i) => [it, i]).filter(([it]) => it.termin && it.stav !== DONE() && open(it));
+  const groups = new Map();
+  rows.sort((a, b) => a[0].termin.localeCompare(b[0].termin) || (a[0].kedy || "").localeCompare(b[0].kedy || "", "sk", { numeric: true }))
+    .forEach(r => { const key = r[0].termin < today ? "late" : r[0].termin; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(r); });
+  box.append(el("div", { class: "list-head" }, [el("h2", { text: `Nadchádzajúce${rows.length ? ` (${rows.length})` : ""}` })]));
+  if (!rows.length) {
+    box.append(el("p", { class: "plan-empty", text: "Nič naplánované. Pri téme nastav Termín natáčania a úlohy sa tu objavia samy." }));
     return;
   }
-  const grid = el("div", { class: "plan-grid" });
-  day.forEach(([it, i]) => {
-    const card = el("div", { class: "plan-card", style: `--pc:${colorOf("pilier", it.pilier)}` });
-    card.append(el("button", { class: "plan-title", type: "button", text: it.tema || "Nová téma",
-      onclick: () => { openIndex = i; render(); const n = document.querySelector(`#f-${i}-tema`); if (n) n.closest(".item").scrollIntoView({ block: "start", behavior: "smooth" }); } }));
-    if (it.kedy) card.append(el("div", { class: "plan-when", text: it.kedy }));
-    const ul = el("ul", { class: "plan-tasks" });
-    tasksFor(it).forEach(t => {
-      const on = !t.auto && !!it.kroky[t.key];
-      if (t.auto) {
-        ul.append(el("li", { class: "task auto" }, [el("span", { class: "box", "aria-hidden": "true" }), el("span", { text: t.text + " (odškrtne sa samo)" })]));
-      } else {
-        const id = `task-${i}-${t.key}`;
+  const label = d => {
+    const wd = new Date(d + "T12:00").toLocaleDateString("sk-SK", { weekday: "long", day: "numeric", month: "numeric" });
+    if (d === today) return "Dnes, " + wd;
+    if (d === tomorrowIso()) return "Zajtra, " + wd;
+    return wd.charAt(0).toUpperCase() + wd.slice(1);
+  };
+  const keys = [...groups.keys()].sort((a, b) => a === "late" ? -1 : b === "late" ? 1 : a.localeCompare(b));
+  keys.forEach(key => {
+    const sec = el("section", { class: "day" + (key === "late" ? " late" : "") });
+    sec.append(el("h3", { class: "day-title", text: key === "late" ? "Po termíne" : label(key) }));
+    const grid = el("div", { class: "plan-grid" });
+    groups.get(key).forEach(([it, i]) => {
+      const card = el("div", { class: "plan-card", style: `--pc:${colorOf("pilier", it.pilier)}` });
+      card.append(el("button", { class: "plan-title", type: "button", text: it.tema || "Nová téma",
+        onclick: () => { openIndex = i; render(); const n = document.querySelector(`#f-${i}-tema`); if (n) n.closest(".item").scrollIntoView({ block: "start", behavior: "smooth" }); } }));
+      const when = [key === "late" ? fmtDate(it.termin) : "", it.kedy || ""].filter(Boolean).join(", ");
+      if (when) card.append(el("div", { class: "plan-when", text: when }));
+      const ul = el("ul", { class: "plan-tasks" });
+      tasksFor(it).forEach(t => {
+        if (t.auto) { ul.append(el("li", { class: "task auto" }, [el("span", { class: "box", "aria-hidden": "true" }), el("span", { text: t.text + " (odškrtne sa samo)" })])); return; }
+        const on = !!it.kroky[t.key], id = `task-${i}-${t.key}`;
         const cb = el("input", { type: "checkbox", id });
         cb.checked = on;
         cb.addEventListener("change", () => { it.kroky[t.key] = cb.checked; save(); render(); });
         ul.append(el("li", { class: "task" + (on ? " done" : "") }, [cb, el("label", { for: id, text: t.text })]));
-      }
+      });
+      card.append(ul);
+      grid.append(card);
     });
-    card.append(ul);
-    grid.append(card);
+    sec.append(grid);
+    box.append(sec);
   });
-  box.append(grid);
 }
 
 function renderLede() {
