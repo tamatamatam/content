@@ -492,7 +492,7 @@ const GOAL_STAT = { "Dosah": "pozretia", "Zdieľania": "zdielania", "Uloženia":
 const TYPY = ["Reel", "Karusel", "Trial reel", "Fotka", "Story"];
 const FIELDS = [
   ["tema", "Téma", "title-edit"], ["hook", "Hook", ""], ["scenar", "Scenár a shotlist", ""],
-  ["format", "Formát", ""], ["mame", "Čo máme", ""], ["dotocit", "Čo treba dotočiť", ""], ["kedy", "Čas a miesto natáčania", ""], ["poznamka", "Poznámka", ""]
+  ["format", "Formát", ""], ["mame", "Čo máme", ""], ["dotocit", "Čo treba dotočiť", ""], ["kedy", "Čas a miesto natáčania", ""], ["poznamka", "Poznámka", ""], ["terina", "Terina", ""], ["matej", "Matej", ""]
 ];
 const KEY = "maroko-kontent";
 
@@ -1008,7 +1008,7 @@ document.getElementById("add").addEventListener("click", () => {
   const stav = state.stavy[state.stavy.length - 1] ? state.stavy[state.stavy.length - 1].name : "";
   const p = filters.pilier ? state.piliere.find(x => x.name === filters.pilier) : state.piliere[0];
   state.items.push({ tema: "", stav: filters.stav || stav, pilier: p ? p.name : "", ciel: p ? p.ciel : "",
-    format: "", mame: "", dotocit: "", hook: "", scenar: "", poznamka: "" });
+    format: "", mame: "", dotocit: "", hook: "", scenar: "", poznamka: "", terina: "", matej: "" });
   openIndex = state.items.length - 1;
   save(); render();
   const f = document.getElementById(`f-${openIndex}-tema`);
@@ -1100,7 +1100,7 @@ function describe(b, l) {
   l.items.forEach(x => {
     const o = B.get(x.id), name = `„${x.tema || "Nová téma"}“`;
     if (!o) return parts.push(`pridal(a) ${name}`);
-    const NAMES = { tema: "názov", stav: "stav", pilier: "pilier", ciel: "cieľ", hook: "hook", scenar: "scenár", format: "formát", mame: "čo máme", dotocit: "čo dotočiť", kedy: "čas", termin: "termín", poznamka: "poznámku", stats: "štatistiky", kroky: "postup", typ: "typ", datum: "dátum" };
+    const NAMES = { tema: "názov", stav: "stav", pilier: "pilier", ciel: "cieľ", hook: "hook", scenar: "scenár", format: "formát", mame: "čo máme", dotocit: "čo dotočiť", kedy: "čas", termin: "termín", poznamka: "poznámku", terina: "úlohy Teriny", matej: "úlohy Mateja", stats: "štatistiky", kroky: "postup", typ: "typ", datum: "dátum" };
     const f = Object.keys(NAMES).filter(k => J(x[k]) !== J(o[k]));
     if (f.length) parts.push(f.includes("stav") ? `${name}: ${o.stav} → ${x.stav}` : `${name} (${f.map(k => NAMES[k]).join(", ")})`);
   });
