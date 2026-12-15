@@ -222,6 +222,20 @@
   .fields textarea:hover, .fields select:hover { border-color: var(--line); }
   .fields textarea:focus, .fields select:focus { outline: none; border-color: var(--focus); background: #fff; }
   .title-edit { font-weight: 600; }
+  .rich-ed { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--page); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+  .rich-ed:hover { border-color: var(--line); }
+  .rich-ed:focus { outline: none; border-color: var(--focus); background: #fff; }
+  .rich-ed ul, .rich-ed ol { margin: 2px 0; padding-left: 22px; white-space: normal; }
+  .rich-ed li { white-space: pre-wrap; }
+  .fields label.rl { cursor: default; }
+  .fmt-bar { position: fixed; left: 50%; bottom: 20px; z-index: 60; transform: translateX(-50%); display: none; align-items: center; gap: 2px; padding: 5px; border-radius: 12px; background: #161616; box-shadow: 0 8px 28px rgba(0,0,0,.22); }
+  .fmt-bar.show { display: flex; }
+  .fmt-bar button { width: 34px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #fff; font-size: 15px; display: grid; place-items: center; }
+  .fmt-bar button:hover, .fmt-bar button.on { background: rgba(255,255,255,.16); }
+  .fmt-bar button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  .fmt-bar svg { width: 17px; height: 17px; }
+  .fmt-bar .sep { width: 1px; height: 20px; margin: 0 5px; background: rgba(255,255,255,.22); }
+  .fmt-bar .sw i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px rgba(255,255,255,.55); }
   .row-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
   .btn-text { border: 0; background: transparent; color: #b3372c; font-weight: 600; padding: 6px 4px; }
 
@@ -360,7 +374,7 @@
   .flag.on svg path { fill: #c8453b; }
   .pres { flex: none; align-self: center; margin-left: 4px; padding: 2px 8px; border-radius: 99px; background: #e4ecfb; color: #2457c5; font-size: 12px; font-weight: 500; white-space: nowrap; }
   .pres-field { grid-column: -2 / -1; margin-top: -4px; color: #2457c5; font-size: 12px; font-weight: 500; }
-  .fields textarea.other { border-color: #9fb9ee; }
+  .fields textarea.other, .rich-ed.other { border-color: #9fb9ee; }
   .grp-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin: 10px 0 2px; color: var(--muted); }
   .grp-title.prio { color: #c8453b; }
   .grp-title svg { width: 14px; height: 14px; }
@@ -550,7 +564,7 @@ state.items.forEach(it => {
 });
 const STEPS = [
   { key: "hook", label: "Hook", w: 10, auto: it => !!(it.hook || "").trim() },
-  { key: "scenar", label: "Scenár", w: 10, auto: it => !!(it.scenar || "").trim() },
+  { key: "scenar", label: "Scenár", w: 10, auto: it => !!textOf(it.scenar).trim() },
   { key: "natocene", label: "Natočené", w: 50 },
   { key: "strih", label: "Zostrihané", w: 20 },
   { key: "vydane", label: "Vydané", w: 10, auto: it => it.stav === DONE() }
@@ -584,6 +598,40 @@ function el(tag, attrs = {}, children = []) {
   }
   children.forEach(c => c && n.append(c));
   return n;
+}
+const RICH = new Set(["scenar", "mame", "dotocit", "poznamka", "terina", "matej"]);
+const isHtml = v => /<(b|strong|i|em|u|font|span|ul|ol|li|br|div|p)\b/i.test(v || "");
+const escHtml = v => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function cleanHtml(html) {   // povolí len formátovanie z lišty, nič iné
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  const walk = n => [...n.childNodes].forEach(c => {
+    if (c.nodeType === 3) return;
+    if (c.nodeType !== 1 || /^(SCRIPT|STYLE|IFRAME|OBJECT)$/.test(c.tagName)) { c.remove(); return; }
+    walk(c);
+    if (!/^(B|STRONG|I|EM|U|UL|OL|LI|BR|DIV|P|FONT|SPAN)$/.test(c.tagName)) { c.replaceWith(...c.childNodes); return; }
+    const col = (c.getAttribute("color") || c.style.color || "").trim();
+    [...c.attributes].forEach(a => c.removeAttribute(a.name));
+    if (/^(FONT|SPAN)$/.test(c.tagName) && /^(#[0-9a-f]{3,8}|rgba?\([\d\s,.]+\))$/i.test(col)) c.style.color = col;
+  });
+  walk(doc.body);
+  return doc.body.innerHTML;
+}
+const richHtml = v => !v ? "" : isHtml(v) ? cleanHtml(v) : escHtml(v).replace(/\n/g, "<br>");
+function textOf(v) {
+  if (!isHtml(v)) return v || "";
+  const doc = new DOMParser().parseFromString(`<body>${v.replace(/<br\s*\/?>/gi, "\n").replace(/<(div|p|li)\b/gi, "\n$&").replace(/<\/(ul|ol)>/gi, "$&\n")}</body>`, "text/html");
+  return doc.body.textContent.replace(/^\n+/, "").replace(/\n{3,}/g, "\n\n");
+}
+function caretOf(n) {
+  const s = getSelection(); if (!s.rangeCount || !n.contains(s.getRangeAt(0).endContainer)) return null;
+  const r = s.getRangeAt(0), pre = document.createRange(); pre.selectNodeContents(n); pre.setEnd(r.endContainer, r.endOffset);
+  return pre.toString().length;
+}
+function setCaret(n, pos) {
+  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), r = document.createRange(); let t;
+  while ((t = w.nextNode())) { if (pos <= t.length) { r.setStart(t, pos); break; } pos -= t.length; }
+  if (!t) r.selectNodeContents(n);
+  r.collapse(!t ? false : true); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
 }
 const iconBtn = (icon, label, onclick, pressed) =>
   el("button", { class: "icon-btn", type: "button", "aria-label": label, title: label, html: ICON[icon], onclick, "aria-pressed": pressed === undefined ? null : String(pressed) });
@@ -812,11 +860,18 @@ function buildCard(it, i, mv) {
     const fields = el("div", { class: "fields" });
     FIELDS.forEach(([key, label, cls]) => {
       const id = `f-${i}-${key}`;
+      if (RICH.has(key)) {
+        const ed = el("div", { id, class: "rich-ed", contenteditable: "true", role: "textbox", "aria-multiline": "true", "aria-labelledby": id + "-l", "data-field": key, html: richHtml(it[key]) });
+        ed.addEventListener("input", () => { it[key] = textOf(ed.innerHTML).trim() ? ed.innerHTML : ""; save(); });
+        ed.addEventListener("paste", e => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); });
+        fields.append(el("label", { id: id + "-l", class: "rl", text: label, onclick: () => ed.focus() }), ed);
+      } else {
       const t = el("textarea", { id, class: cls, rows: "1", "data-field": key });
       t.value = it[key] || "";
       t.addEventListener("input", () => { it[key] = t.value; grow(t); save(); });
       t.addEventListener("change", () => { if (key === "tema" || key === "hook") render(); });
       fields.append(el("label", { for: id, text: label }), t);
+      }
       if (key === "dotocit") {
         const tid = `tm-${i}`;
         const tin = el("input", { id: tid, type: "date", class: "date-in", value: it.termin || "" });
@@ -943,8 +998,9 @@ function dayLabel(d) {
 }
 function tasksFor(it) {
   const t = [];
-  if (!(it.scenar || "").trim()) t.push({ text: "Dopísať scenár", auto: true });
-  t.push({ key: "natocene", text: "Natočiť" + (it.dotocit ? `: ${it.dotocit}` : "") });
+  if (!textOf(it.scenar).trim()) t.push({ text: "Dopísať scenár", auto: true });
+  const dt = textOf(it.dotocit).trim().replace(/\s*\n+\s*/g, ", ");
+  t.push({ key: "natocene", text: "Natočiť" + (dt ? `: ${dt}` : "") });
   if (it.kroky.natocene) t.push({ key: "strih", text: "Zostrihať" });
   return t;
 }
@@ -1116,16 +1172,17 @@ function describe(b, l) {
 function setSync(kind, text) { syncState = { kind, text }; renderSync(); }
 function storeBase() { try { localStorage.setItem(BASE_KEY, J({ data: base, sha: remoteSha })); } catch (e) {} }
 let lastTyping = 0;
-document.addEventListener("input", e => { if (e.target.matches("textarea, input[type=text], .nav-row input")) lastTyping = Date.now(); });
-const editingNow = () => Date.now() - lastTyping < 8000 && document.activeElement && document.activeElement.matches("textarea, input[type=text], .nav-row input");
+document.addEventListener("input", e => { if (e.target.matches("textarea, input[type=text], .nav-row input, .rich-ed")) lastTyping = Date.now(); });
+const editingNow = () => Date.now() - lastTyping < 8000 && document.activeElement && document.activeElement.matches("textarea, input[type=text], .nav-row input, .rich-ed");
 function adopt(next) {
   Object.assign(state, next);
   state.savedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-  const a = document.activeElement, id = a && a.id, pos = a && "selectionStart" in a ? a.selectionStart : null;
+  const a = document.activeElement, id = a && a.id, rich = a && a.classList.contains("rich-ed");
+  const pos = rich ? caretOf(a) : a && "selectionStart" in a ? a.selectionStart : null;
   render();
   const n = id && document.getElementById(id);
-  if (n) { n.focus(); if (pos !== null && "setSelectionRange" in n) try { n.setSelectionRange(pos, pos); } catch (e) {} }
+  if (n) { n.focus(); if (pos !== null) try { rich ? setCaret(n, pos) : n.setSelectionRange(pos, pos); } catch (e) {} }
 }
 
 async function push() {
@@ -1175,6 +1232,35 @@ async function refresh() {
 }
 setInterval(refresh, 30000);
 
+// Lišta formátovania: jedna, plávajúca dole, kým píšeš do dlhého poľa
+const FMT_COLORS = [["Bez farby", "#1f1d1a"], ["Červená", "#c8453b"], ["Modrá", "#2457c5"], ["Zelená", "#2f8a4c"], ["Oranžová", "#c27a12"]];
+const LIST_ICON = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="4" cy="5.5" r=".9" fill="currentColor"/><circle cx="4" cy="10" r=".9" fill="currentColor"/><circle cx="4" cy="14.5" r=".9" fill="currentColor"/><path d="M8 5.5h9M8 10h9M8 14.5h9"/></svg>';
+function fmt(cmd, val) {
+  document.execCommand(cmd, false, val);
+  const a = document.activeElement;
+  if (a && a.classList.contains("rich-ed")) a.dispatchEvent(new Event("input", { bubbles: true }));
+  syncBar();
+}
+const fmtBtn = (label, html, cmd, val, cls) => el("button", { type: "button", class: cls || "", title: label, "aria-label": label, html,
+  "data-cmd": val ? null : cmd, onmousedown: e => e.preventDefault(), onclick: () => fmt(cmd, val) });
+const fmtBar = el("div", { class: "fmt-bar", role: "toolbar", "aria-label": "Formátovanie textu" }, [
+  fmtBtn("Tučné (⌘B)", "<b>B</b>", "bold"),
+  fmtBtn("Kurzíva (⌘I)", "<i style='font-family:Georgia,serif'>I</i>", "italic"),
+  fmtBtn("Podčiarknuté (⌘U)", "<u>U</u>", "underline"),
+  fmtBtn("Odrážky", LIST_ICON, "insertUnorderedList"),
+  el("span", { class: "sep", "aria-hidden": "true" }),
+  ...FMT_COLORS.map(([n, c]) => fmtBtn(n, `<i style="--c:${c}"></i>`, "foreColor", c, "sw"))
+]);
+document.body.append(fmtBar);
+function syncBar() {
+  const a = document.activeElement, on = !!(a && a.classList.contains("rich-ed"));
+  fmtBar.classList.toggle("show", on);
+  if (on) fmtBar.querySelectorAll("[data-cmd]").forEach(b => { try { b.classList.toggle("on", document.queryCommandState(b.dataset.cmd)); } catch (e) {} });
+}
+document.addEventListener("focusin", syncBar);
+document.addEventListener("focusout", () => setTimeout(syncBar, 0));
+document.addEventListener("selectionchange", syncBar);
+
 // Kto práve píše: každý zapisuje len svoj riadok do presence.json (mimo histórie dát)
 const presPath = () => `/repos/${gh.repo}/contents/presence.json`;
 const PRES_TTL = 200000;
@@ -1217,7 +1303,7 @@ function showPres(all) {
 }
 function applyPres() {
   document.querySelectorAll(".pres, .pres-field").forEach(x => x.remove());
-  document.querySelectorAll(".fields textarea.other").forEach(x => x.classList.remove("other"));
+  document.querySelectorAll(".fields .other").forEach(x => x.classList.remove("other"));
   Object.entries(presOthers).forEach(([n, p]) => {
     const item = document.querySelector(`#list .item[data-id="${CSS.escape(p.id)}"]`);
     if (!item) return;
