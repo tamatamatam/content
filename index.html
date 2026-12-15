@@ -479,7 +479,7 @@ const embedded = JSON.parse(document.getElementById("data").textContent);
 let state = embedded;
 try {
   const local = JSON.parse(localStorage.getItem(KEY));
-  if (local && local.savedAt > embedded.savedAt) {
+  if (local && (local.savedAt > embedded.savedAt || (!embedded.items.length && local.items && local.items.length))) {
     local.items.forEach(it => {
       const src = embedded.items.find(e => e.tema === it.tema);
       if (src && src.stats && !it.stats) it.stats = src.stats;
@@ -1028,6 +1028,7 @@ function syncable(s) { const { items, stavy, piliere, ciele, applied } = s; retu
 
 function merge(b, l, r) {
   if (!b) return clone(r);
+  if (!l.items.length && r.items.length) return clone(r);   // prázdny lokálny stav nikdy nemaže dáta
   const out = {};
   ["stavy", "piliere", "ciele"].forEach(k => out[k] = clone(J(l[k]) !== J(b[k]) ? l[k] : r[k]));
   out.applied = [...new Set([...(l.applied || []), ...(r.applied || [])])];
@@ -1082,6 +1083,7 @@ function storeBase() { try { localStorage.setItem(BASE_KEY, J({ data: base, sha:
 const editingNow = () => document.activeElement && document.activeElement.matches(".fields textarea, .fields select, .stat input, .stat select, .nav-row input, .date-in");
 function adopt(next) {
   Object.assign(state, next);
+  state.savedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   if (!editingNow()) render();
 }
@@ -1099,6 +1101,7 @@ async function push() {
         adopt(merged);
       }
       const now = syncable(state);
+      if (!now.items.length && base && base.items.length > 1) { setSync("err", "Prázdne dáta som neuložil, obnov stránku"); return; }
       if (base && J(now) === J(base)) { storeBase(); setSync("ok", "Uložené " + new Date().toLocaleTimeString("sk-SK", { hour: "2-digit", minute: "2-digit" })); return; }
       try {
         const res = await api(dataPath(), { method: "PUT", body: J({ message: describe(base, now), content: enc(J(now, null, 1)), sha: remoteSha || undefined }) });
@@ -1118,7 +1121,12 @@ async function refresh() {
   if (!gh || busy || editingNow() || document.hidden) return;
   try {
     const remote = await pull();
-    if (!remote || remote.sha === remoteSha) return;
+    if (!remote) return;
+    if (!state.items.length && remote.data.items.length) {
+      base = remote.data; remoteSha = remote.sha; storeBase(); adopt(clone(remote.data));
+      setSync("ok", "Načítané z GitHubu"); return;
+    }
+    if (remote.sha === remoteSha) return;
     const merged = merge(base, syncable(state), remote.data);
     base = remote.data; remoteSha = remote.sha; storeBase();
     adopt(merged);
